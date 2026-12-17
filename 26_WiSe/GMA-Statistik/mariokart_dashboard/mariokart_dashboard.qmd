@@ -1,0 +1,282 @@
+---
+title: "Mario Kart eBay-Auktionen"
+subtitle: "Interaktives Dashboard zum Datensatz openintro::mariokart"
+format:
+  dashboard:
+    theme: cosmo
+    embed-resources: true
+    scrolling: false
+    include-in-header:
+      text: |
+        <style>
+          body, .card, .bslib-value-box, .value-box-title, .value-box-value {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+          }
+          .bslib-value-box {
+            min-height: 105px;
+          }
+          .bslib-value-box .value-box-area {
+            padding: 0.75rem 1rem !important;
+            justify-content: center;
+          }
+          .bslib-value-box .value-box-title {
+            font-size: 0.88rem !important;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            margin-bottom: 0.2rem;
+            opacity: 0.92;
+          }
+          .bslib-value-box .value-box-value {
+            font-size: clamp(1.35rem, 2.1vw, 2.1rem) !important;
+            font-weight: 700;
+            line-height: 1.15 !important;
+            white-space: nowrap;
+          }
+          .bslib-value-box .value-box-showcase {
+            font-size: clamp(1.6rem, 2.5vw, 2.5rem) !important;
+            padding: 0.75rem !important;
+          }
+          .sidebar .crosstalk-input {
+            margin-bottom: 0.85rem;
+          }
+        </style>
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+
+library(tidyverse)
+library(openintro)
+library(crosstalk)
+library(plotly)
+library(DT)
+
+data("mariokart", package = "openintro")
+
+mk <- mariokart |>
+  mutate(
+    id = as.character(id),
+    preis_gruppe = factor(
+      if_else(total_pr < 100, "Regulär (< 100 $)", "Extremwert (>= 100 $)"),
+      levels = c("Regulär (< 100 $)", "Extremwert (>= 100 $)")
+    ),
+    cond_label = fct_recode(cond, "Neu" = "new", "Gebraucht" = "used"),
+    stock_label = fct_recode(stock_photo, "Ja" = "yes", "Nein" = "no")
+  ) |>
+  select(
+    id,
+    title,
+    cond,
+    cond_label,
+    stock_photo,
+    stock_label,
+    preis_gruppe,
+    start_pr,
+    ship_pr,
+    total_pr,
+    n_bids,
+    duration,
+    wheels,
+    seller_rate
+  )
+
+sd <- SharedData$new(mk)
+
+n_total <- nrow(mk)
+n_extrem <- sum(mk$total_pr >= 100)
+median_preis <- round(median(mk$total_pr), 2)
+anteil_neu <- round(mean(mk$cond == "new") * 100, 1)
+```
+
+## {.sidebar width=280px}
+
+**Filter**
+
+```{r}
+#| label: sidebar-filters
+
+filter_checkbox(
+  id = "preis_gruppe",
+  label = "Extremwert-Filter",
+  sharedData = sd,
+  group = ~preis_gruppe,
+  inline = FALSE
+)
+
+filter_slider(
+  id = "total_pr",
+  label = "Gesamtpreis (USD)",
+  sharedData = sd,
+  column = ~total_pr,
+  step = 5,
+  round = TRUE
+)
+
+filter_checkbox(
+  id = "cond",
+  label = "Zustand (cond)",
+  sharedData = sd,
+  group = ~cond_label,
+  inline = TRUE
+)
+
+filter_checkbox(
+  id = "stock_photo",
+  label = "Stock-Foto (stock_photo)",
+  sharedData = sd,
+  group = ~stock_label,
+  inline = TRUE
+)
+```
+
+::: {.callout-note appearance="minimal"}
+**Hinweis zu Extremwerten:**  
+Im Datensatz gibt es `r n_extrem` Auktionen mit `total_pr >= 100` USD (z. B. Konsolen-Bundles). Deaktiviere oben *„Extremwert (>= 100 $)“*, um sie in allen Diagrammen und der Tabelle auszublenden.
+:::
+
+# Übersicht
+
+## Row {height=22%}
+
+```{r}
+#| content: valuebox
+#| title: "Auktionen (Datensatz)"
+list(
+  icon = "cart4",
+  color = "primary",
+  value = n_total
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Extremwerte (>= 100 $)"
+list(
+  icon = "exclamation-triangle",
+  color = "warning",
+  value = n_extrem
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Median-Endpreis"
+list(
+  icon = "currency-dollar",
+  color = "info",
+  value = paste0(median_preis, " $")
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "Anteil Neuware"
+list(
+  icon = "stars",
+  color = "success",
+  value = paste0(anteil_neu, " %")
+)
+```
+
+## Row {height=78%}
+
+### Column {width=50%}
+
+```{r}
+#| title: "Startpreis vs. Gesamtpreis nach Zustand"
+
+plot_ly(
+  data = sd,
+  x = ~start_pr,
+  y = ~total_pr,
+  color = ~cond_label,
+  colors = c("Neu" = "#1f77b4", "Gebraucht" = "#ff7f0e"),
+  symbol = ~cond_label,
+  type = "scatter",
+  mode = "markers",
+  marker = list(size = 8, opacity = 0.7),
+  text = ~paste0(
+    "<b>", title, "</b><br>",
+    "Zustand: ", cond_label, "<br>",
+    "Startpreis: ", sprintf("%.2f", start_pr), " $<br>",
+    "Gesamtpreis: ", sprintf("%.2f", total_pr), " $<br>",
+    "Gebote: ", n_bids, " | Lenkräder: ", wheels
+  ),
+  hoverinfo = "text"
+) |>
+  layout(
+    xaxis = list(title = "Startpreis (USD)"),
+    yaxis = list(title = "Gesamtpreis (USD)"),
+    legend = list(title = list(text = "Zustand"), orientation = "h", y = 1.1)
+  )
+```
+
+### Column {width=50%}
+
+```{r}
+#| title: "Raincloud- & Boxplot: Gesamtpreis nach Zustand"
+
+plot_ly(
+  data = sd,
+  x = ~cond_label,
+  y = ~total_pr,
+  color = ~cond_label,
+  colors = c("Neu" = "#1f77b4", "Gebraucht" = "#ff7f0e"),
+  type = "violin",
+  side = "positive",
+  box = list(visible = TRUE, width = 0.18),
+  meanline = list(visible = TRUE),
+  points = "all",
+  jitter = 0.25,
+  pointpos = -0.35,
+  marker = list(size = 5, opacity = 0.6),
+  text = ~paste0(
+    "<b>", title, "</b><br>",
+    "Zustand: ", cond_label, "<br>",
+    "Gesamtpreis: ", sprintf("%.2f", total_pr), " $<br>",
+    "Stock-Foto: ", stock_label
+  ),
+  hoverinfo = "text"
+) |>
+  layout(
+    xaxis = list(title = "Zustand"),
+    yaxis = list(title = "Gesamtpreis (USD)"),
+    showlegend = FALSE
+  )
+```
+
+# Daten
+
+```{r}
+#| title: "Gefilterte Auktionen (openintro::mariokart)"
+
+datatable(
+  sd,
+  rownames = FALSE,
+  colnames = c(
+    "ID" = "id",
+    "Titel" = "title",
+    "Zustand" = "cond_label",
+    "Stock-Foto" = "stock_label",
+    "Preisgruppe" = "preis_gruppe",
+    "Startpreis ($)" = "start_pr",
+    "Versand ($)" = "ship_pr",
+    "Gesamtpreis ($)" = "total_pr",
+    "Gebote" = "n_bids",
+    "Dauer (Tage)" = "duration",
+    "Lenkräder" = "wheels",
+    "Verkäufer-Rating" = "seller_rate"
+  ),
+  options = list(
+    pageLength = 15,
+    scrollX = TRUE,
+    columnDefs = list(
+      list(visible = FALSE, targets = c(2, 4)) # interne cond/stock_photo Spalten ausblenden
+    )
+  )
+)
+```
